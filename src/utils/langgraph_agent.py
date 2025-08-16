@@ -14,6 +14,7 @@ from langgraph.prebuilt import ToolExecutor
 from langchain_core.tools import tool
 from langchain_core.messages import HumanMessage, AIMessage
 import langsmith
+from .session_manager import SessionManager
 
 # Configure LangSmith for logging
 langsmith.set_tracing_project_name("qdrant-postgres-agent")
@@ -26,6 +27,7 @@ class AgentState(TypedDict):
     qdrant_results: Annotated[str, "Results from Qdrant search"]
     final_answer: Annotated[str, "The final answer to the user's question"]
     question_type: Annotated[Dict[str, bool], "Analysis of question type"]
+    session_id: Annotated[str, "Session identifier"]
 
 class LangGraphQdrantPostgresAgent:
     """
@@ -44,6 +46,9 @@ class LangGraphQdrantPostgresAgent:
         self.qdrant_available = False
         self.setup_connections()
         self.setup_graph()
+        
+        # Initialize session manager
+        self.session_manager = SessionManager(self.config.postgres_connection_string)
         
     def setup_connections(self):
         """Setup database and Qdrant connections."""
@@ -110,6 +115,7 @@ class LangGraphQdrantPostgresAgent:
         workflow.add_node("query_database", self.query_database_node)
         workflow.add_node("search_qdrant", self.search_qdrant_node)
         workflow.add_node("generate_answer", self.generate_final_answer)
+        workflow.add_node("save_session", self.save_session_node)
         
         # Set entry point
         workflow.set_entry_point("analyze_question")
@@ -118,7 +124,8 @@ class LangGraphQdrantPostgresAgent:
         workflow.add_edge("analyze_question", "query_database")
         workflow.add_edge("query_database", "search_qdrant")
         workflow.add_edge("search_qdrant", "generate_answer")
-        workflow.add_edge("generate_answer", END)
+        workflow.add_edge("generate_answer", "save_session")
+        workflow.add_edge("save_session", END)
         
         # Compile the graph
         self.app = workflow.compile()
@@ -269,6 +276,51 @@ class LangGraphQdrantPostgresAgent:
                 state["final_answer"] = "❌ Error: Base de datos no disponible."
             else:
                 state["final_answer"] = "❌ Error: No se encontró información relevante para tu pregunta."
+        
+        return state
+    
+    def save_session_node(self, state: AgentState) -> AgentState:
+        """Save session state and conversation history."""
+        session_id = state.get("session_id")
+        if not session_id:
+            return state
+        
+        try:
+            # Add message to conversation history
+            message = {
+                "question": state["question"],
+                "answer": state["final_answer"],
+                "sql_results": state["sql_results"],
+                "qdrant_results": state["qdrant_results"],
+                "question_type": state["question_type"]
+            }
+            
+            self.session_manager.add_message(session_id, message)
+            
+            # Update agent state
+            agent_state = {
+                "last_question": state["question"],
+                "last_answer": state["final_answer"],
+                "question_type": state["question_type"],
+                "timestamp": state.get("timestamp", "")
+            }
+            
+            self.session_manager.update_agent_state(session_id, agent_state)
+            
+            # Log analytics event
+            self.session_manager.log_analytics_event(
+                session_id, 
+                "question_answered",
+                {
+                    "question_length": len(state["question"]),
+                    "answer_length": len(state["final_answer"]),
+                    "used_database": bool(state["sql_results"]),
+                    "used_qdrant": bool(state["qdrant_results"])
+                }
+            )
+            
+        except Exception as e:
+            print(f"Error saving session: {e}")
         
         return state
     
@@ -430,12 +482,13 @@ class LangGraphQdrantPostgresAgent:
             print(f"Error processing documents: {e}")
             return "Error procesando documentos. Por favor, intenta de nuevo."
     
-    def answer_question(self, question: str) -> str:
+    def answer_question(self, question: str, session_id: str = None) -> str:
         """
         Answer a complex business question using both database and document knowledge.
         
         Args:
             question: User question
+            session_id: Optional session ID for persistence
             
         Returns:
             Comprehensive answer combining both sources
@@ -447,7 +500,8 @@ class LangGraphQdrantPostgresAgent:
             "sql_results": "",
             "qdrant_results": "",
             "final_answer": "",
-            "question_type": {}
+            "question_type": {},
+            "session_id": session_id or ""
         }
         
         # Run the graph
@@ -457,3 +511,31 @@ class LangGraphQdrantPostgresAgent:
         except Exception as e:
             print(f"Error running LangGraph: {e}")
             return f"Error procesando la pregunta: {str(e)}"
+    
+    def get_session_history(self, session_id: str) -> List[Dict[str, Any]]:
+        """
+        Get conversation history for a session.
+        
+        Args:
+            session_id: Session identifier
+            
+        Returns:
+            List of conversation messages
+        """
+        session_data = self.session_manager.get_session(session_id)
+        if session_data:
+            return session_data.get("conversation_history", [])
+        return []
+    
+    def create_session(self, user_id: str, session_id: str = None) -> str:
+        """
+        Create a new session for a user.
+        
+        Args:
+            user_id: User identifier
+            session_id: Optional custom session ID
+            
+        Returns:
+            Session ID
+        """
+        return self.session_manager.create_session(user_id, session_id)
