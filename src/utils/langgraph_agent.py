@@ -1,5 +1,5 @@
 import os
-from typing import List, Dict, Any, Optional
+from typing import List, Dict, Any, Optional, TypedDict, Annotated
 from qdrant_client import QdrantClient
 from qdrant_client.models import Filter, FieldCondition, MatchValue
 from langchain_community.utilities import SQLDatabase
@@ -9,16 +9,33 @@ from langchain_core.output_parsers import StrOutputParser
 from langchain_core.runnables import RunnablePassthrough
 from operator import itemgetter
 from sqlalchemy import create_engine
+from langgraph.graph import StateGraph, END
+from langgraph.prebuilt import ToolExecutor
+from langchain_core.tools import tool
+from langchain_core.messages import HumanMessage, AIMessage
+import langsmith
 
-class HybridQAAgent:
+# Configure LangSmith for logging
+langsmith.set_tracing_project_name("qdrant-postgres-agent")
+
+class AgentState(TypedDict):
+    """State for the LangGraph agent."""
+    messages: Annotated[List, "The messages in the conversation"]
+    question: Annotated[str, "The user's question"]
+    sql_results: Annotated[str, "Results from SQL database query"]
+    qdrant_results: Annotated[str, "Results from Qdrant search"]
+    final_answer: Annotated[str, "The final answer to the user's question"]
+    question_type: Annotated[Dict[str, bool], "Analysis of question type"]
+
+class LangGraphQdrantPostgresAgent:
     """
-    Hybrid Q&A Agent that combines PostgreSQL database queries with Qdrant vector search
+    LangGraph-based agent that combines PostgreSQL database queries with Qdrant vector search
     to answer complex business questions using both structured data and document knowledge.
     """
     
     def __init__(self, config):
         """
-        Initialize the hybrid agent with configuration.
+        Initialize the LangGraph agent with configuration.
         
         Args:
             config: Configuration object containing database and Qdrant settings
@@ -26,7 +43,7 @@ class HybridQAAgent:
         self.config = config
         self.qdrant_available = False
         self.setup_connections()
-        self.setup_prompts()
+        self.setup_graph()
         
     def setup_connections(self):
         """Setup database and Qdrant connections."""
@@ -82,10 +99,126 @@ class HybridQAAgent:
                 self.sql_agent = None
         else:
             self.sql_agent = None
+    
+    def setup_graph(self):
+        """Setup the LangGraph workflow."""
+        # Create the graph
+        workflow = StateGraph(AgentState)
         
-    def setup_prompts(self):
-        """Setup prompts for different types of queries."""
-        self.hybrid_prompt = PromptTemplate.from_template("""
+        # Add nodes
+        workflow.add_node("analyze_question", self.analyze_question_type)
+        workflow.add_node("query_database", self.query_database_node)
+        workflow.add_node("search_qdrant", self.search_qdrant_node)
+        workflow.add_node("generate_answer", self.generate_final_answer)
+        
+        # Set entry point
+        workflow.set_entry_point("analyze_question")
+        
+        # Add edges
+        workflow.add_edge("analyze_question", "query_database")
+        workflow.add_edge("query_database", "search_qdrant")
+        workflow.add_edge("search_qdrant", "generate_answer")
+        workflow.add_edge("generate_answer", END)
+        
+        # Compile the graph
+        self.app = workflow.compile()
+    
+    def analyze_question_type(self, state: AgentState) -> AgentState:
+        """Analyze the type of question to determine which sources to use."""
+        question = state["question"]
+        question_lower = question.lower()
+        
+        # Keywords that suggest database queries
+        db_keywords = [
+            'stock', 'balance', 'transaction', 'client', 'user', 'asset',
+            'cuenta corriente', 'saldo', 'transaccion', 'cliente', 'usuario', 'activo',
+            'count', 'sum', 'average', 'total', 'list', 'show', 'find',
+            'contar', 'sumar', 'promedio', 'total', 'listar', 'mostrar', 'encontrar'
+        ]
+        
+        # Keywords that suggest document search
+        doc_keywords = [
+            'policy', 'procedure', 'guideline', 'rule', 'regulation', 'document',
+            'politica', 'procedimiento', 'guia', 'regla', 'regulacion', 'documento',
+            'how to', 'what is', 'explain', 'describe', 'define',
+            'como', 'que es', 'explicar', 'describir', 'definir',
+            'banco', 'bancos', 'distancia', 'distancias', 'peatonales', 'cordoba',
+            'oficina', 'ubicacion', 'direccion'
+        ]
+        
+        needs_db = any(keyword in question_lower for keyword in db_keywords)
+        needs_docs = any(keyword in question_lower for keyword in doc_keywords)
+        
+        # If no specific keywords, assume both might be needed
+        if not needs_db and not needs_docs:
+            needs_db = True
+            needs_docs = True
+            
+        state["question_type"] = {
+            'needs_database': needs_db,
+            'needs_documents': needs_docs
+        }
+        
+        return state
+    
+    def query_database_node(self, state: AgentState) -> AgentState:
+        """Query the PostgreSQL database using the SQL agent."""
+        question = state["question"]
+        question_type = state["question_type"]
+        
+        if question_type['needs_database'] and self.sql_agent:
+            print("🔍 Querying database...")
+            try:
+                result = self.sql_agent.invoke({"input": question})
+                state["sql_results"] = result["output"]
+            except Exception as e:
+                print(f"Error querying database: {e}")
+                state["sql_results"] = f"Error accessing database: {str(e)}"
+        else:
+            state["sql_results"] = ""
+            
+        return state
+    
+    def search_qdrant_node(self, state: AgentState) -> AgentState:
+        """Search Qdrant for relevant documents."""
+        question = state["question"]
+        question_type = state["question_type"]
+        
+        if question_type['needs_documents'] and self.qdrant_available:
+            print("📄 Searching documents...")
+            documents = self.search_qdrant(question)
+            if documents:
+                # Format documents more cleanly
+                qdrant_results = "Información de documentos:\n"
+                for i, doc in enumerate(documents, 1):
+                    # Clean and truncate content if too long
+                    content = doc['content'].strip()
+                    if len(content) > 500:
+                        content = content[:500] + "..."
+                    
+                    qdrant_results += f"{i}. {content}\n"
+                    
+                    # Only show metadata if it's relevant
+                    if doc['metadata'] and 'source' in doc['metadata']:
+                        qdrant_results += f"   Fuente: {doc['metadata'].get('source', 'N/A')}\n"
+                state["qdrant_results"] = qdrant_results
+            else:
+                state["qdrant_results"] = "No se encontraron documentos relevantes en Qdrant."
+        elif question_type['needs_documents'] and not self.qdrant_available:
+            state["qdrant_results"] = "⚠️ Qdrant no está disponible actualmente. No se pueden buscar documentos."
+        else:
+            state["qdrant_results"] = ""
+            
+        return state
+    
+    def generate_final_answer(self, state: AgentState) -> AgentState:
+        """Generate the final answer combining both sources."""
+        question = state["question"]
+        sql_results = state["sql_results"]
+        qdrant_results = state["qdrant_results"]
+        
+        # Create the hybrid prompt
+        hybrid_prompt = PromptTemplate.from_template("""
         You are a hybrid Q&A agent that combines database knowledge with document knowledge.
         
         CONTEXT:
@@ -109,6 +242,36 @@ class HybridQAAgent:
         
         Answer: """)
         
+        # Process results and generate professional response
+        if sql_results and qdrant_results and "no está disponible" not in qdrant_results:
+            print("🔗 Combinando resultados...")
+            response = hybrid_prompt.invoke({
+                "sql_results": sql_results,
+                "qdrant_results": qdrant_results,
+                "question": question
+            })
+            
+            # Get final answer from LLM
+            final_answer = self.config.langchain_llm.invoke(response)
+            state["final_answer"] = final_answer.content
+        elif qdrant_results and "no está disponible" not in qdrant_results:
+            # Only documents available - process them professionally
+            print("📝 Procesando documentos...")
+            state["final_answer"] = self._process_documents_only(question, qdrant_results)
+        elif sql_results:
+            # Only database available
+            state["final_answer"] = sql_results
+        else:
+            # If neither source worked, provide helpful message
+            if not self.sql_agent and not self.qdrant_available:
+                state["final_answer"] = "❌ Error: Ni la base de datos ni Qdrant están disponibles. Por favor, verifica las conexiones."
+            elif not self.sql_agent:
+                state["final_answer"] = "❌ Error: Base de datos no disponible."
+            else:
+                state["final_answer"] = "❌ Error: No se encontró información relevante para tu pregunta."
+        
+        return state
+    
     def search_qdrant(self, query: str, limit: int = 5) -> List[Dict]:
         """
         Search Qdrant for relevant documents.
@@ -219,18 +382,18 @@ class HybridQAAgent:
         
         return len(intersection) / len(union) if union else 0.0
     
-    def _process_documents_only(self, question: str, documents: List[Dict]) -> str:
+    def _process_documents_only(self, question: str, qdrant_results: str) -> str:
         """
         Process documents and generate a professional response.
         
         Args:
             question: User question
-            documents: List of relevant documents
+            qdrant_results: Formatted document results
             
         Returns:
             Professional response based on documents
         """
-        if not documents:
+        if not qdrant_results or "No se encontraron" in qdrant_results:
             return "No encontré información relevante en los documentos disponibles."
         
         # Create a prompt for processing documents
@@ -253,19 +416,11 @@ class HybridQAAgent:
         
         RESPUESTA: """)
         
-        # Format documents for the prompt
-        formatted_docs = ""
-        for i, doc in enumerate(documents, 1):
-            content = doc['content'].strip()
-            # Clean up the content
-            content = content.replace("Mensaje:", "").replace("Document Knowledge:", "").strip()
-            formatted_docs += f"Documento {i}: {content}\n\n"
-        
         # Generate response
         try:
             response = document_prompt.invoke({
                 "question": question,
-                "documents": formatted_docs
+                "documents": qdrant_results
             })
             
             final_answer = self.config.langchain_llm.invoke(response)
@@ -273,97 +428,8 @@ class HybridQAAgent:
             
         except Exception as e:
             print(f"Error processing documents: {e}")
-            # Fallback: return a simple summary
-            return self._create_simple_summary(documents)
+            return "Error procesando documentos. Por favor, intenta de nuevo."
     
-    def _create_simple_summary(self, documents: List[Dict]) -> str:
-        """
-        Create a simple summary when document processing fails.
-        
-        Args:
-            documents: List of documents
-            
-        Returns:
-            Simple summary
-        """
-        if not documents:
-            return "No encontré información relevante."
-        
-        # Extract and clean content from the first document
-        content = documents[0]['content'].strip()
-        
-        # Remove common prefixes
-        content = content.replace("Mensaje:", "").replace("Document Knowledge:", "").strip()
-        
-        # Truncate if too long
-        if len(content) > 1000:
-            content = content[:1000] + "..."
-        
-        return content
-            
-    def query_database(self, question: str) -> str:
-        """
-        Query the PostgreSQL database using the SQL agent.
-        
-        Args:
-            question: User question
-            
-        Returns:
-            Database query result
-        """
-        if not self.sql_agent:
-            return "Error: Base de datos no disponible"
-            
-        try:
-            result = self.sql_agent.invoke({"input": question})
-            return result["output"]
-        except Exception as e:
-            print(f"Error querying database: {e}")
-            return f"Error accessing database: {str(e)}"
-            
-    def analyze_question_type(self, question: str) -> Dict[str, bool]:
-        """
-        Analyze the type of question to determine which sources to use.
-        
-        Args:
-            question: User question
-            
-        Returns:
-            Dictionary indicating which sources to use
-        """
-        question_lower = question.lower()
-        
-        # Keywords that suggest database queries
-        db_keywords = [
-            'stock', 'balance', 'transaction', 'client', 'user', 'asset',
-            'cuenta corriente', 'saldo', 'transaccion', 'cliente', 'usuario', 'activo',
-            'count', 'sum', 'average', 'total', 'list', 'show', 'find',
-            'contar', 'sumar', 'promedio', 'total', 'listar', 'mostrar', 'encontrar'
-        ]
-        
-        # Keywords that suggest document search
-        doc_keywords = [
-            'policy', 'procedure', 'guideline', 'rule', 'regulation', 'document',
-            'politica', 'procedimiento', 'guia', 'regla', 'regulacion', 'documento',
-            'how to', 'what is', 'explain', 'describe', 'define',
-            'como', 'que es', 'explicar', 'describir', 'definir',
-            'banco', 'bancos', 'distancia', 'distancias', 'peatonales', 'cordoba',
-            'oficina', 'ubicacion', 'direccion'
-        ]
-        
-        needs_db = any(keyword in question_lower for keyword in db_keywords)
-        needs_docs = any(keyword in question_lower for keyword in doc_keywords)
-        
-        # If no specific keywords, assume both might be needed
-        if not needs_db and not needs_docs:
-            needs_db = True
-            needs_docs = True
-            
-        return {
-            'needs_database': needs_db,
-            'needs_documents': needs_docs
-        }
-        
     def answer_question(self, question: str) -> str:
         """
         Answer a complex business question using both database and document knowledge.
@@ -374,64 +440,20 @@ class HybridQAAgent:
         Returns:
             Comprehensive answer combining both sources
         """
-        # Analyze question type
-        question_type = self.analyze_question_type(question)
+        # Initialize state
+        state = {
+            "messages": [],
+            "question": question,
+            "sql_results": "",
+            "qdrant_results": "",
+            "final_answer": "",
+            "question_type": {}
+        }
         
-        sql_results = ""
-        qdrant_results = ""
-        
-        # Query database if needed and available
-        if question_type['needs_database'] and self.sql_agent:
-            print("🔍 Querying database...")
-            sql_results = self.query_database(question)
-            
-        # Search documents if needed and available
-        if question_type['needs_documents'] and self.qdrant_available:
-            print("📄 Searching documents...")
-            documents = self.search_qdrant(question)
-            if documents:
-                # Format documents more cleanly
-                qdrant_results = "Información de documentos:\n"
-                for i, doc in enumerate(documents, 1):
-                    # Clean and truncate content if too long
-                    content = doc['content'].strip()
-                    if len(content) > 500:
-                        content = content[:500] + "..."
-                    
-                    qdrant_results += f"{i}. {content}\n"
-                    
-                    # Only show metadata if it's relevant
-                    if doc['metadata'] and 'source' in doc['metadata']:
-                        qdrant_results += f"   Fuente: {doc['metadata'].get('source', 'N/A')}\n"
-            else:
-                qdrant_results = "No se encontraron documentos relevantes en Qdrant."
-        elif question_type['needs_documents'] and not self.qdrant_available:
-            qdrant_results = "⚠️ Qdrant no está disponible actualmente. No se pueden buscar documentos."
-                
-        # Process results and generate professional response
-        if sql_results and qdrant_results and "no está disponible" not in qdrant_results:
-            print("🔗 Combinando resultados...")
-            response = self.hybrid_prompt.invoke({
-                "sql_results": sql_results,
-                "qdrant_results": qdrant_results,
-                "question": question
-            })
-            
-            # Get final answer from LLM
-            final_answer = self.config.langchain_llm.invoke(response)
-            return final_answer.content
-        elif qdrant_results and "no está disponible" not in qdrant_results:
-            # Only documents available - process them professionally
-            print("📝 Procesando documentos...")
-            return self._process_documents_only(question, documents)
-        elif sql_results:
-            # Only database available
-            return sql_results
-        else:
-            # If neither source worked, provide helpful message
-            if not self.sql_agent and not self.qdrant_available:
-                return "❌ Error: Ni la base de datos ni Qdrant están disponibles. Por favor, verifica las conexiones."
-            elif not self.sql_agent:
-                return "❌ Error: Base de datos no disponible."
-            else:
-                return "❌ Error: No se encontró información relevante para tu pregunta."
+        # Run the graph
+        try:
+            result = self.app.invoke(state)
+            return result["final_answer"]
+        except Exception as e:
+            print(f"Error running LangGraph: {e}")
+            return f"Error procesando la pregunta: {str(e)}"

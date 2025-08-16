@@ -6,7 +6,7 @@ from utils.ui_settings import UISettings
 
 with gr.Blocks() as demo:
     with gr.Tabs():
-        with gr.TabItem("Q&A-and-RAG-with-SQL-and-TabularData"):
+        with gr.TabItem("Q&A with Qdrant + PostgreSQL"):
             ##############
             # First ROW:
             ##############
@@ -28,46 +28,32 @@ with gr.Blocks() as demo:
                 input_txt = gr.Textbox(
                     lines=4,
                     scale=8,
-                    placeholder="Enter text and press enter, or upload PDF files",
+                    placeholder="Ask questions about your data and documents. The agent will search both PostgreSQL database and Qdrant vector store.",
                     container=False,
                 )
             ##############
             # Third ROW:
             ##############
             with gr.Row() as row_two:
-                text_submit_btn = gr.Button(value="Submit text")
+                text_submit_btn = gr.Button(value="Submit", variant="primary")
                 upload_btn = gr.UploadButton(
                     "📁 Upload CSV or XLSX files", file_types=['.csv'], file_count="multiple")
-                app_functionality = gr.Dropdown(
-                    label="App functionality", choices=["Chat", "Process files"], value="Chat")
-                chat_type = gr.Dropdown(
-                    label="Chat type", choices=[
-                        "Q&A with stored SQL-DB",
-                        "Q&A with stored CSV/XLSX SQL-DB",
-                        "RAG with stored CSV/XLSX ChromaDB",
-                        "Q&A with Uploaded CSV/XLSX SQL-DB",
-                        "Hybrid Q&A (SQL + Qdrant)"
-                    ], value="Q&A with stored SQL-DB")
                 clear_button = gr.ClearButton([input_txt, chatbot])
             ##############
             # Process:
             ##############
             file_msg = upload_btn.upload(fn=UploadFile.run_pipeline, inputs=[
-                upload_btn, chatbot, app_functionality], outputs=[input_txt, chatbot], queue=False)
+                upload_btn, chatbot], outputs=[input_txt, chatbot], queue=False)
 
             txt_msg = input_txt.submit(fn=ChatBot.respond,
-                                       inputs=[chatbot, input_txt,
-                                               chat_type, app_functionality],
-                                       outputs=[input_txt,
-                                                chatbot],
+                                       inputs=[chatbot, input_txt],
+                                       outputs=[input_txt, chatbot],
                                        queue=False).then(lambda: gr.Textbox(interactive=True),
                                                          None, [input_txt], queue=False)
 
             txt_msg = text_submit_btn.click(fn=ChatBot.respond,
-                                            inputs=[chatbot, input_txt,
-                                                    chat_type, app_functionality],
-                                            outputs=[input_txt,
-                                                     chatbot],
+                                            inputs=[chatbot, input_txt],
+                                            outputs=[input_txt, chatbot],
                                             queue=False).then(lambda: gr.Textbox(interactive=True),
                                                               None, [input_txt], queue=False)
 

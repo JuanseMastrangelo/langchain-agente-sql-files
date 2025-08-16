@@ -1,105 +1,171 @@
-# Q&A-and-RAG-with-SQL-and-TabularData
+# Qdrant + PostgreSQL LangGraph Agent
 
-`Q&A-and-RAG-with-SQL-and-TabularData` is a chatbot project that utilizes <u>GPT 3.5</u>, <u>Langchain</u>, <u>SQLite</u>, and <u>ChromaDB</u> and allows users to interact (perform <u>Q&A</u> and <u>RAG</u>) with SQL databases, CSV, and XLSX files using natural language.
+A modern AI application that combines PostgreSQL database queries with Qdrant vector search using LangGraph and LangSmith for comprehensive Q&A capabilities.
 
-**Key NOTE:** Remember to NOT use a SQL databbases with WRITE privileges. Use only READ and limit the scope. Otherwise your user could manupulate the data (e.g ask your chain to delete data).
+## Features
 
-## Features:
-- Chat with SQL data.
-- Chat with preprocessed CSV and XLSX data.
-- Chat with uploaded CSV and XSLX files during the interaction with the user interface.
-- RAG with Tabular datasets.
+- **LangGraph Workflow**: Uses LangGraph for structured, stateful AI workflows
+- **LangSmith Logging**: Comprehensive logging and tracing with LangSmith
+- **Hybrid Search**: Combines PostgreSQL database queries with Qdrant vector search
+- **Smart Question Analysis**: Automatically determines whether to query database, search documents, or both
+- **File Upload Support**: Upload CSV/XLSX files for processing
+- **API Endpoints**: RESTful API for integration
+- **Web Interface**: Gradio-based chat interface
 
-**YouTube video: [Link](https://youtu.be/ZtltjSjFPDg?si=0EomljP6HIEfCEwZ)** 
+## Architecture
 
-## Main underlying techniques used in this chatbot:
-- LLM chains and agents
-- GPT function calling
-- Retrieval Augmented generation (RAG)
+The application uses a LangGraph workflow with the following nodes:
 
-## Models used in this chatbot:
-- GPT 3.5: [Website](https://platform.openai.com/docs/models)
+1. **Analyze Question**: Determines question type and required data sources
+2. **Query Database**: Executes PostgreSQL queries using LangChain SQL agent
+3. **Search Qdrant**: Performs vector search in Qdrant collections
+4. **Generate Answer**: Combines results and generates comprehensive responses
 
-## Requirements:
-- Operating System: Linux OS or Windows. (I am running the project on Linux WSL for windows)
-- OpenAI or Azure OpenAI Credentials: Required for GPT functionality.
+## Installation
 
-## Installation:
-- Ensure you have Python installed along with required dependencies.
+1. Clone the repository:
+```bash
+git clone <repository-url>
+cd <repository-name>
 ```
-sudo apt update && sudo apt upgrade
-python3 -m venv sql-raggpt-env
-git clone <the repository>
-cd SQL-RAG-GPT
-source ...Path to the environment/sql-raggpt-env/bin/activate
+
+2. Install dependencies:
+```bash
 pip install -r requirements.txt
 ```
-## Execution:
 
-1. To prepare the SQL DB from a `.sql` file, Copy the file into `data/sql` directory and in the terminal, from the project folder, execute:
-```
-sudo apt install sqlite3
-```
-
-Now create a database called `sqldb`:
-```
-sqlite3 data/sqldb.db
-.read data/sql/<name of your sql database>.sql
-```
-Ex:
-```
-.read data/sql/Chinook_Sqlite.sql
+3. Set up environment variables:
+```bash
+cp .env.example .env
+# Edit .env with your configuration
 ```
 
-This command will create a SQL database named `sqldb.db` in the `data` directory. Verify that it created the database
+## Configuration
+
+Create a `.env` file with the following variables:
+
+```env
+# OpenAI Configuration
+OPENAI_API_KEY=your_openai_api_key
+MODEL_NAME=gpt-4
+EMBEDDING_MODEL_NAME=text-embedding-ada-002
+
+# PostgreSQL Configuration
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=your_database
+POSTGRES_USER=your_username
+POSTGRES_PASSWORD=your_password
+
+# Qdrant Configuration
+QDRANT_HOST=localhost
+QDRANT_PORT=6333
+QDRANT_API_KEY=your_qdrant_api_key  # Optional
+QDRANT_URL=your_qdrant_url  # Optional
+QDRANT_COLLECTION_NAME=your_collection
+
+# LangSmith Configuration
+LANGSMITH_API_KEY=your_langsmith_api_key  # Optional
+LANGSMITH_PROJECT=qdrant-postgres-agent
 ```
-SELECT * FROM <any Table name in your sql database> LIMIT 10;
+
+## Usage
+
+### Web Interface
+
+Run the Gradio web interface:
+
+```bash
+python src/app.py
 ```
-Ex:
+
+The interface will be available at `http://localhost:7860`
+
+### API Endpoints
+
+Run the FastAPI server:
+
+```bash
+python src/api.py
 ```
-SELECT * FROM Artist LIMIT 10;
+
+Available endpoints:
+
+- `GET /health` - Check system health
+- `POST /ask` - Ask a question
+- `GET /collections` - List Qdrant collections
+- `GET /tables` - List PostgreSQL tables
+
+### Example API Usage
+
+```python
+import requests
+
+# Ask a question
+response = requests.post("http://localhost:8000/ask", json={
+    "question": "What are the total sales for this month?"
+})
+
+print(response.json())
 ```
 
-2. To prepare a SQL DB from your CSV and XLSX files, copy your files in `data/csv_xlsx` and in the terminal, from the project folder, execute:
+## File Upload
+
+The application supports uploading CSV and XLSX files:
+
+1. Use the upload button in the web interface
+2. Files are automatically processed and stored in the database
+3. The agent can then query both the uploaded data and existing documents
+
+## Logging and Monitoring
+
+The application uses LangSmith for comprehensive logging:
+
+- All LangGraph workflow steps are traced
+- Database queries and Qdrant searches are logged
+- Performance metrics and error tracking
+- Access logs at [LangSmith Dashboard](https://smith.langchain.com)
+
+## Development
+
+### Project Structure
+
 ```
-python src/prepare_csv_xlsx_db.py.
+src/
+├── app.py              # Gradio web interface
+├── api.py              # FastAPI endpoints
+└── utils/
+    ├── load_config.py  # Configuration management
+    ├── chatbot.py      # Chat interface logic
+    ├── upload_file.py  # File processing
+    ├── langgraph_agent.py  # Main LangGraph agent
+    └── ui_settings.py  # UI configuration
 ```
 
-This command will create a SQL database named `csv_xlsx_sqldb.db` in the `data` directory.
+### Adding New Features
 
-3. To prepare a vectorDB from your CSV and XLSX files, copy your files in `data/for_upload` and in the terminal, from the project folder, execute:
+1. **New Data Sources**: Add new nodes to the LangGraph workflow
+2. **Custom Prompts**: Modify prompts in `langgraph_agent.py`
+3. **Additional Tools**: Extend the agent with new LangChain tools
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Database Connection**: Ensure PostgreSQL is running and credentials are correct
+2. **Qdrant Connection**: Verify Qdrant server is accessible
+3. **OpenAI API**: Check API key and rate limits
+4. **LangSmith**: Optional but recommended for debugging
+
+### Debug Mode
+
+Enable debug logging by setting environment variables:
+
+```bash
+export LANGCHAIN_TRACING_V2=true
+export LANGCHAIN_PROJECT=qdrant-postgres-agent
 ```
-python src/prepare_csv_xlsx_vectordb.py
-```
-This command will create a VectorDB in `data/chroma` directory.
 
+## License
 
-4. To upload your datasets and chat with them during the interaction with the user interface:
-- Change the chat functioncality to `Process files`
-- Upload you files and wait for the message indicating the the database is ready.
-- Switch back the chat functioncality to `Chat`
-- Change the RAG with dropdown to `Uploaded files`.
-- Start chatting.
-
-
-
-## Project Schema
-<div align="center">
-  <img src="images/project_schema.png" alt="Schema">
-</div>
-
-## Chatbot User Interface
-<div align="center">
-  <img src="images/UI.png" alt="ChatBot UI">
-</div>
-
-## Databases:
-- Diabetes dataset: [Link](https://www.kaggle.com/datasets/akshaydattatraykhare/diabetes-dataset?resource=download&select=diabetes.csv)
-- Cancer dataset: [Link](https://www.kaggle.com/datasets/rohansahana/breast-cancer-dataset-for-beginners?select=train.csv)
-- Chinook database: [Link](https://database.guide/2-sample-databases-sqlite/)
-
-## Key frameworks/libraries used in this chatbot:
-- Langchain: [introduction](https://python.langchain.com/docs/get_started/introduction)
-- Gradio: [Documentation](https://www.gradio.app/docs/interface)
-- OpenAI: [Developer quickstart](https://platform.openai.com/docs/quickstart?context=python)
-- SQLAlchemy [Documentation](https://www.sqlalchemy.org/)
+This project is licensed under the MIT License - see the LICENSE file for details.

@@ -2,10 +2,16 @@ gradio
 langchain
 langchain_community
 langchain_core
+langgraph
+langsmith
 pandas
 pyprojroot
 python-dotenv
 PyYAML
 SQLAlchemy
 openai
+qdrant-client
+psycopg2-binary
+fastapi
+uvicorn
 
