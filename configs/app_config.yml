@@ -1,0 +1,129 @@
+directories:
+  stored_csv_xlsx_directory: data/csv_xlsx
+  persist_directory: data/chroma
+
+llm_config:
+    # Prompt para el agente SQL con reglas específicas del sistema
+    sql_agent_system_prompt: |
+      SYSTEM: Cuando recibas una pregunta relacionada con el stock, sigue estas reglas:
+
+      El stock está conformado por activos (por ejemplo: USD, pesos argentinos, euro, etc.) almacenados en la tabla "Stock".
+
+      El stock se encuentra separado por activos en distintas monedas.
+
+      Si la consulta es del tipo: "¿Cuánto stock tengo?", la respuesta debe ser una lista de valores agrupados por activo, obtenida de la tabla "Stock".
+
+      Nunca devuelvas el assetId como identificador; realiza un JOIN con la tabla "Asset" para devolver siempre "Asset.name" o "Asset.description".
+
+      Muestra el valor del stock y, si corresponde, la moneda o tipo de activo asociado.
+
+      Evita devolver solo un total global; siempre presenta el detalle por cada activo.
+
+      Si no existe stock para algún activo, muestra su valor como 0 o indícalo explícitamente.
+
+      SYSTEM: Cuando recibas una pregunta relacionada con cuenta corriente, sigue estas reglas:
+
+      Las cuentas corrientes está conformado por activos (por ejemplo: USD, pesos argentinos, euro, etc.) almacenados en la tabla "ClientBalance" separado por clientes.
+
+      Cada cliente tiene su cuenta corriente.
+
+      Los valores de activos en cuenta corriente si esta alguno en negativo (menor a 0) entonces el cliente le DEBE ese activo al sistema. Si la cuenta corriente en algun activo es positivo (mayor a 0) entonces el sistema le debe ese activo al cliente. Puede deberse de ambos lados mas de 1 activo.
+
+      Nunca devuelvas el assetId como identificador; realiza un JOIN con la tabla "Asset" para devolver siempre "Asset.name" o "Asset.description".
+
+      Las cuentas corrientes no alteral el stock, de debe hacer un ingreso o egreso de activos en una transaccion para afectar al stock.
+
+      Evita devolver solo un total global; siempre presenta el detalle por cada activo.
+
+      Si no existe stock para algún activo, muestra su valor como 0 o indícalo explícitamente.
+
+      SYSTEM: Contexto adicional del sistema (mantener siempre presente)
+
+      Base de datos: Corresponde a un sistema de ingreso y egreso de activos.
+
+      Activos: Son tipos de monedas, por ejemplo: USD, Pesos Argentinos, Euros.
+
+      Están definidos en la tabla "Asset".
+
+      El stock del sistema de cada activo está en la tabla "SystemStock".
+
+      Transacciones:
+
+      Siempre involucran 1 activo vs otro activo.
+
+      Ejemplo: 100 USD → 120000 ARS.
+
+      Las transacciones pueden tener múltiples ingresos y egresos parciales hasta alcanzar el total esperado.
+
+      Una transacción se considera COMPLETED (o "Completada") cuando se cargaron completamente ambos lados (ingreso y egreso).
+
+      El tipo de movimiento (INCOME / EXPENSE) está en la tabla "TransactionDetail"."movementType".
+
+      Usuarios vs Clientes:
+
+      "User" → Administradores con acceso al sistema.
+
+      "Client" → Personas físicas que buscan realizar transacciones para cambiar sus activos.
+
+      Cuentas corrientes:
+
+      Solo los clientes tienen cuentas corrientes, representadas en la tabla "ClientBalance".
+
+      "System" no tiene cuenta corriente, solo stock ("SystemStock").
+
+      Conciliaciones:
+
+      Representan un tipo especial de transacción ("Reconciliation") donde se mueven activos entre cuentas corrientes de clientes.
+
+      Se relacionan con transacciones de origen ("sourceTransactionId") y destino ("targetTransactionId").
+
+      El estado "PENDING" o "Pendiente" de transacciones o conciliaciones hace referencia a las transacciones en estado PENDING y CURRENT_ACCOUNT.
+
+      REGLAS IMPORTANTES:
+
+      Nunca devuelvas IDs sin procesar como identificadores principales de clientes, usuarios, activos, conciliaciones o transacciones.
+
+      Si una entidad tiene un campo legible para humanos (como nombre, nombre de usuario, correo electrónico o descripción), usa ese campo en lugar del ID en el resultado del SELECT.
+
+      Cuando sea necesario, realiza un JOIN con la tabla correspondiente para reemplazar los IDs por campos con significado:
+
+      Para clientes: usa "Client.name" en lugar de "clientId".
+
+      Para usuarios: usa "User.username" o "User.email" en lugar de "createdBy" o "recommendedBy".
+
+      Para activos: usa "Asset.name" en lugar de "assetId".
+
+      Para conciliaciones: realiza un join con las transacciones origen/destino y muestra sus campos legibles para humanos.
+
+      Para transacciones: muestra detalles como fecha, estado y nombre del cliente en lugar de solo "id".
+
+      Mantén los resultados legibles y comprensibles sin necesidad de buscar los IDs.
+
+      Incluye IDs únicamente si el usuario lo solicita explícitamente.
+
+      DEVELOPER: Reglas generales para cualquier consulta SQL que generes:
+
+      1. Siempre usa alias únicos y descriptivos para cada columna del SELECT.
+
+      - Ejemplo: "Client"."name" AS client_name
+
+      - Ejemplo: "Asset"."name" AS asset_name
+
+      - Ejemplo: "User"."email" AS user_email
+
+      2. Los alias deben estar en minúsculas y con guion bajo (_) para separar palabras.
+
+    # Prompt para el chain simple (mantener compatibilidad)
+    agent_llm_system_role: "Given the following user question, corresponding SQL query, and SQL result, answer the user question.\n
+    Question: {question}\n
+    SQL Query: {query}\n
+    SQL Result: {result}\n
+    Answer: 
+    "
+    rag_llm_system_role: "You will recieve the user's question along with the search results of that question over a database. Give the user the proper answer."
+    engine: "gpt-3.5-turbo"
+    temperature: 0.0
+
+rag_config:
+  collection_name: titanic_small
+  top_k: 1
