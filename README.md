@@ -1,105 +1,84 @@
-# Q&A-and-RAG-with-SQL-and-TabularData
+# Hybrid Q&A Agent with LangGraph
 
-`Q&A-and-RAG-with-SQL-and-TabularData` is a chatbot project that utilizes <u>GPT 3.5</u>, <u>Langchain</u>, <u>SQLite</u>, and <u>ChromaDB</u> and allows users to interact (perform <u>Q&A</u> and <u>RAG</u>) with SQL databases, CSV, and XLSX files using natural language.
+This application has been **refactored** to use **LangGraph** and **LangSmith** for building a sophisticated hybrid Q&A agent that combines PostgreSQL database queries with Qdrant vector search.
 
-**Key NOTE:** Remember to NOT use a SQL databbases with WRITE privileges. Use only READ and limit the scope. Otherwise your user could manupulate the data (e.g ask your chain to delete data).
+## 🚀 What's New
 
-## Features:
-- Chat with SQL data.
-- Chat with preprocessed CSV and XLSX data.
-- Chat with uploaded CSV and XSLX files during the interaction with the user interface.
-- RAG with Tabular datasets.
+- **LangGraph Integration**: Now uses LangGraph for orchestrated multi-step reasoning workflows
+- **LangSmith Logging**: Comprehensive logging and tracing of agent interactions
+- **Simplified Architecture**: Cleaner, more maintainable codebase
+- **Enhanced Performance**: Better error handling and workflow management
 
-**YouTube video: [Link](https://youtu.be/ZtltjSjFPDg?si=0EomljP6HIEfCEwZ)** 
+## 📖 Documentation
 
-## Main underlying techniques used in this chatbot:
-- LLM chains and agents
-- GPT function calling
-- Retrieval Augmented generation (RAG)
+For detailed documentation, setup instructions, and usage examples, see:
 
-## Models used in this chatbot:
-- GPT 3.5: [Website](https://platform.openai.com/docs/models)
+**[📋 README_LANGGRAPH.md](README_LANGGRAPH.md)**
 
-## Requirements:
-- Operating System: Linux OS or Windows. (I am running the project on Linux WSL for windows)
-- OpenAI or Azure OpenAI Credentials: Required for GPT functionality.
+## 🏗️ Architecture Overview
 
-## Installation:
-- Ensure you have Python installed along with required dependencies.
-```
-sudo apt update && sudo apt upgrade
-python3 -m venv sql-raggpt-env
-git clone <the repository>
-cd SQL-RAG-GPT
-source ...Path to the environment/sql-raggpt-env/bin/activate
-pip install -r requirements.txt
-```
-## Execution:
+The application uses a **LangGraph workflow** with these components:
 
-1. To prepare the SQL DB from a `.sql` file, Copy the file into `data/sql` directory and in the terminal, from the project folder, execute:
-```
-sudo apt install sqlite3
-```
+1. **Question Analysis**: Determines required data sources
+2. **Database Query**: PostgreSQL queries using LangChain SQL agent
+3. **Document Search**: Qdrant vector search for relevant documents
+4. **Answer Generation**: Intelligent combination of both sources
 
-Now create a database called `sqldb`:
-```
-sqlite3 data/sqldb.db
-.read data/sql/<name of your sql database>.sql
-```
-Ex:
-```
-.read data/sql/Chinook_Sqlite.sql
-```
+## 🚀 Quick Start
 
-This command will create a SQL database named `sqldb.db` in the `data` directory. Verify that it created the database
-```
-SELECT * FROM <any Table name in your sql database> LIMIT 10;
-```
-Ex:
-```
-SELECT * FROM Artist LIMIT 10;
-```
+1. **Install dependencies**:
+   ```bash
+   pip install -r requirements.txt
+   ```
 
-2. To prepare a SQL DB from your CSV and XLSX files, copy your files in `data/csv_xlsx` and in the terminal, from the project folder, execute:
-```
-python src/prepare_csv_xlsx_db.py.
-```
+2. **Configure environment**:
+   ```bash
+   cp .env.template .env
+   # Edit .env with your configuration
+   ```
 
-This command will create a SQL database named `csv_xlsx_sqldb.db` in the `data` directory.
+3. **Run the application**:
+   ```bash
+   cd src
+   python app.py
+   ```
 
-3. To prepare a vectorDB from your CSV and XLSX files, copy your files in `data/for_upload` and in the terminal, from the project folder, execute:
-```
-python src/prepare_csv_xlsx_vectordb.py
-```
-This command will create a VectorDB in `data/chroma` directory.
+4. **Test the agent**:
+   ```bash
+   python test_langgraph_agent.py
+   ```
 
+## 🔧 Key Features
 
-4. To upload your datasets and chat with them during the interaction with the user interface:
-- Change the chat functioncality to `Process files`
-- Upload you files and wait for the message indicating the the database is ready.
-- Switch back the chat functioncality to `Chat`
-- Change the RAG with dropdown to `Uploaded files`.
-- Start chatting.
+- ✅ **LangGraph Workflows**: Orchestrated multi-step reasoning
+- ✅ **LangSmith Integration**: Comprehensive logging and monitoring
+- ✅ **Hybrid Search**: PostgreSQL + Qdrant combination
+- ✅ **Smart Analysis**: Automatic question type detection
+- ✅ **Modern UI**: Clean Gradio interface
+- ✅ **Error Handling**: Robust error management
 
+## 📊 Monitoring
 
+With LangSmith integration, you can monitor:
+- Agent performance in real-time
+- Execution flows through the LangGraph workflow
+- Response quality and debugging information
 
-## Project Schema
-<div align="center">
-  <img src="images/project_schema.png" alt="Schema">
-</div>
+## 🔄 Migration from Previous Version
 
-## Chatbot User Interface
-<div align="center">
-  <img src="images/UI.png" alt="ChatBot UI">
-</div>
+If you're migrating from the previous version:
 
-## Databases:
-- Diabetes dataset: [Link](https://www.kaggle.com/datasets/akshaydattatraykhare/diabetes-dataset?resource=download&select=diabetes.csv)
-- Cancer dataset: [Link](https://www.kaggle.com/datasets/rohansahana/breast-cancer-dataset-for-beginners?select=train.csv)
-- Chinook database: [Link](https://database.guide/2-sample-databases-sqlite/)
+1. **Update dependencies**: The requirements.txt has been updated
+2. **Environment variables**: Some new variables have been added (see .env.template)
+3. **Configuration**: The app_config.yml has been simplified
+4. **API**: The core functionality remains the same, but now uses LangGraph
 
-## Key frameworks/libraries used in this chatbot:
-- Langchain: [introduction](https://python.langchain.com/docs/get_started/introduction)
-- Gradio: [Documentation](https://www.gradio.app/docs/interface)
-- OpenAI: [Developer quickstart](https://platform.openai.com/docs/quickstart?context=python)
-- SQLAlchemy [Documentation](https://www.sqlalchemy.org/)
+## 📞 Support
+
+- 📖 **Documentation**: [README_LANGGRAPH.md](README_LANGGRAPH.md)
+- 🐛 **Issues**: Create an issue in the repository
+- 📊 **Monitoring**: Check LangSmith dashboard for detailed logs
+
+---
+
+**Note**: This is a refactored version focusing on LangGraph and LangSmith integration while maintaining the core Qdrant + PostgreSQL functionality.

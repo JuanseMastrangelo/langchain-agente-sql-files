@@ -6,7 +6,6 @@ from pyprojroot import here
 import shutil
 from openai import OpenAI
 from langchain_openai import ChatOpenAI
-import chromadb
 
 print("Environment variables are loaded:", load_dotenv())
 
@@ -19,8 +18,7 @@ class LoadConfig:
         self.load_directories(app_config=app_config)
         self.load_llm_configs(app_config=app_config)
         self.load_openai_models()
-        self.load_chroma_client()
-        self.load_rag_config(app_config=app_config)
+        self.load_langsmith_config()
 
         # Un comment the code below if you want to clean up the upload csv SQL DB on every fresh run of the chatbot. (if it exists)
         # self.remove_directory(self.uploaded_files_sqldb_directory)
@@ -28,7 +26,6 @@ class LoadConfig:
     def load_directories(self, app_config):
         self.stored_csv_xlsx_directory = here(
             app_config["directories"]["stored_csv_xlsx_directory"])
-        self.persist_directory = app_config["directories"]["persist_directory"]
         
         # PostgreSQL connection parameters
         self.postgres_host = os.getenv("POSTGRES_HOST", "localhost")
@@ -43,9 +40,7 @@ class LoadConfig:
     def load_llm_configs(self, app_config):
         self.load_qdrant_config()
         self.model_name = os.getenv("gpt_deployment_name")
-        self.agent_llm_system_role = app_config["llm_config"]["agent_llm_system_role"]
         self.sql_agent_system_prompt = app_config["llm_config"]["sql_agent_system_prompt"]
-        self.rag_llm_system_role = app_config["llm_config"]["rag_llm_system_role"]
         self.temperature = app_config["llm_config"]["temperature"]
         self.embedding_model_name = os.getenv("embed_deployment_name")
 
@@ -61,13 +56,19 @@ class LoadConfig:
             openai_api_key=openai_api_key
         )
 
-    def load_chroma_client(self):
-        self.chroma_client = chromadb.PersistentClient(
-            path=str(here(self.persist_directory)))
-
-    def load_rag_config(self, app_config):
-        self.collection_name = app_config["rag_config"]["collection_name"]
-        self.top_k = app_config["rag_config"]["top_k"]
+    def load_langsmith_config(self):
+        """Load LangSmith configuration for logging and tracing."""
+        # LangSmith configuration
+        self.langsmith_api_key = os.getenv("LANGSMITH_API_KEY", "")
+        self.langsmith_project = os.getenv("LANGSMITH_PROJECT", "hybrid-qa-agent")
+        self.langsmith_endpoint = os.getenv("LANGSMITH_ENDPOINT", "https://api.smith.langchain.com")
+        
+        # Set LangSmith environment variables
+        if self.langsmith_api_key:
+            os.environ["LANGSMITH_API_KEY"] = self.langsmith_api_key
+        os.environ["LANGCHAIN_TRACING_V2"] = "true"
+        os.environ["LANGCHAIN_PROJECT"] = self.langsmith_project
+        os.environ["LANGCHAIN_ENDPOINT"] = self.langsmith_endpoint
 
     def load_qdrant_config(self):
         """Load Qdrant configuration from environment variables."""
