@@ -1,105 +1,307 @@
-# Q&A-and-RAG-with-SQL-and-TabularData
+# Qdrant + PostgreSQL LangGraph Agent
 
-`Q&A-and-RAG-with-SQL-and-TabularData` is a chatbot project that utilizes <u>GPT 3.5</u>, <u>Langchain</u>, <u>SQLite</u>, and <u>ChromaDB</u> and allows users to interact (perform <u>Q&A</u> and <u>RAG</u>) with SQL databases, CSV, and XLSX files using natural language.
+A modern AI application that combines PostgreSQL database queries with Qdrant vector search using LangGraph and LangSmith for comprehensive Q&A capabilities with persistent session management.
 
-**Key NOTE:** Remember to NOT use a SQL databbases with WRITE privileges. Use only READ and limit the scope. Otherwise your user could manupulate the data (e.g ask your chain to delete data).
+## Features
 
-## Features:
-- Chat with SQL data.
-- Chat with preprocessed CSV and XLSX data.
-- Chat with uploaded CSV and XSLX files during the interaction with the user interface.
-- RAG with Tabular datasets.
+- **LangGraph Workflow**: Uses LangGraph for structured, stateful AI workflows
+- **LangSmith Logging**: Comprehensive logging and tracing with LangSmith
+- **Hybrid Search**: Combines PostgreSQL database queries with Qdrant vector search
+- **Smart Question Analysis**: Automatically determines whether to query database, search documents, or both
+- **Session Management**: Persistent conversation history and agent state per user session
+- **Docker Support**: Easy deployment with PostgreSQL and Qdrant containers
+- **File Upload Support**: Upload CSV/XLSX files for processing
+- **API Endpoints**: RESTful API for integration with session management
+- **Web Interface**: Gradio-based chat interface
 
-**YouTube video: [Link](https://youtu.be/ZtltjSjFPDg?si=0EomljP6HIEfCEwZ)** 
+## Architecture
 
-## Main underlying techniques used in this chatbot:
-- LLM chains and agents
-- GPT function calling
-- Retrieval Augmented generation (RAG)
+The application uses a LangGraph workflow with the following nodes:
 
-## Models used in this chatbot:
-- GPT 3.5: [Website](https://platform.openai.com/docs/models)
+1. **Analyze Question**: Determines question type and required data sources
+2. **Query Database**: Executes PostgreSQL queries using LangChain SQL agent
+3. **Search Qdrant**: Performs vector search in Qdrant collections
+4. **Generate Answer**: Combines results and generates comprehensive responses
+5. **Save Session**: Persists conversation history and agent state
 
-## Requirements:
-- Operating System: Linux OS or Windows. (I am running the project on Linux WSL for windows)
-- OpenAI or Azure OpenAI Credentials: Required for GPT functionality.
+## Quick Start with Docker
 
-## Installation:
-- Ensure you have Python installed along with required dependencies.
+### 1. Prerequisites
+
+- Docker and Docker Compose installed
+- OpenAI API key
+
+### 2. Setup
+
+```bash
+# Clone the repository
+git clone <repository-url>
+cd <repository-name>
+
+# Copy environment file
+cp .env.example .env
+
+# Edit .env with your OpenAI API key
+nano .env
 ```
-sudo apt update && sudo apt upgrade
-python3 -m venv sql-raggpt-env
-git clone <the repository>
-cd SQL-RAG-GPT
-source ...Path to the environment/sql-raggpt-env/bin/activate
+
+### 3. Start the Application
+
+```bash
+# Start with Docker containers and web interface
+python start_with_docker.py --mode web
+
+# Or start API server
+python start_with_docker.py --mode api
+
+# Check container status
+python start_with_docker.py --status
+```
+
+## Installation (Manual)
+
+1. Clone the repository:
+```bash
+git clone <repository-url>
+cd <repository-name>
+```
+
+2. Install dependencies:
+```bash
 pip install -r requirements.txt
 ```
-## Execution:
 
-1. To prepare the SQL DB from a `.sql` file, Copy the file into `data/sql` directory and in the terminal, from the project folder, execute:
-```
-sudo apt install sqlite3
-```
-
-Now create a database called `sqldb`:
-```
-sqlite3 data/sqldb.db
-.read data/sql/<name of your sql database>.sql
-```
-Ex:
-```
-.read data/sql/Chinook_Sqlite.sql
+3. Set up environment variables:
+```bash
+cp .env.example .env
+# Edit .env with your configuration
 ```
 
-This command will create a SQL database named `sqldb.db` in the `data` directory. Verify that it created the database
-```
-SELECT * FROM <any Table name in your sql database> LIMIT 10;
-```
-Ex:
-```
-SELECT * FROM Artist LIMIT 10;
+4. Start Docker containers:
+```bash
+docker-compose up -d
 ```
 
-2. To prepare a SQL DB from your CSV and XLSX files, copy your files in `data/csv_xlsx` and in the terminal, from the project folder, execute:
+## Configuration
+
+Create a `.env` file with the following variables:
+
+```env
+# OpenAI Configuration
+OPENAI_API_KEY=your_openai_api_key
+MODEL_NAME=gpt-4
+EMBEDDING_MODEL_NAME=text-embedding-ada-002
+
+# PostgreSQL Configuration (Docker Container)
+POSTGRES_HOST=localhost
+POSTGRES_PORT=5432
+POSTGRES_DB=agent_sessions
+POSTGRES_USER=agent_user
+POSTGRES_PASSWORD=agent_password
+
+# Qdrant Configuration (Docker Container)
+QDRANT_HOST=localhost
+QDRANT_PORT=6333
+QDRANT_API_KEY=your_qdrant_api_key  # Optional
+QDRANT_URL=your_qdrant_url  # Optional
+QDRANT_COLLECTION_NAME=your_collection
+
+# LangSmith Configuration
+LANGSMITH_API_KEY=your_langsmith_api_key  # Optional
+LANGSMITH_PROJECT=qdrant-postgres-agent
+
+# Application Configuration
+UPLOADED_FILES_SQLDB_DIRECTORY=data/uploaded_files_sqldb.db
 ```
-python src/prepare_csv_xlsx_db.py.
+
+## Usage
+
+### Web Interface
+
+```bash
+# Start with Docker
+python start_with_docker.py --mode web
+
+# Or manually
+python src/app.py
 ```
 
-This command will create a SQL database named `csv_xlsx_sqldb.db` in the `data` directory.
+The interface will be available at `http://localhost:7860`
 
-3. To prepare a vectorDB from your CSV and XLSX files, copy your files in `data/for_upload` and in the terminal, from the project folder, execute:
+### API Endpoints
+
+```bash
+# Start with Docker
+python start_with_docker.py --mode api
+
+# Or manually
+python src/api.py
 ```
-python src/prepare_csv_xlsx_vectordb.py
+
+Available endpoints:
+
+- `GET /health` - Check system health
+- `POST /sessions` - Create a new session
+- `GET /sessions/{session_id}` - Get session information
+- `GET /sessions/{session_id}/history` - Get conversation history
+- `GET /users/{user_id}/sessions` - Get all user sessions
+- `DELETE /sessions/{session_id}` - Delete a session
+- `POST /ask` - Ask a question (with session management)
+- `GET /collections` - List Qdrant collections
+- `GET /tables` - List PostgreSQL tables
+- `POST /cleanup` - Clean up old sessions
+- `GET /analytics/{session_id}` - Get session analytics
+
+### Example API Usage
+
+```python
+import requests
+
+# Create a session
+response = requests.post("http://localhost:8000/sessions", json={
+    "user_id": "user123"
+})
+session_id = response.json()["session_id"]
+
+# Ask a question
+response = requests.post("http://localhost:8000/ask", json={
+    "question": "What are the total sales for this month?",
+    "session_id": session_id
+})
+
+print(response.json())
 ```
-This command will create a VectorDB in `data/chroma` directory.
 
+### Docker Management
 
-4. To upload your datasets and chat with them during the interaction with the user interface:
-- Change the chat functioncality to `Process files`
-- Upload you files and wait for the message indicating the the database is ready.
-- Switch back the chat functioncality to `Chat`
-- Change the RAG with dropdown to `Uploaded files`.
-- Start chatting.
+```bash
+# Start containers
+python start_with_docker.py --start-containers
 
+# Stop containers
+python start_with_docker.py --stop-containers
 
+# Check status
+python start_with_docker.py --status
 
-## Project Schema
-<div align="center">
-  <img src="images/project_schema.png" alt="Schema">
-</div>
+# Run without Docker (assumes services are running)
+python start_with_docker.py --no-docker --mode api
+```
 
-## Chatbot User Interface
-<div align="center">
-  <img src="images/UI.png" alt="ChatBot UI">
-</div>
+## Session Management
 
-## Databases:
-- Diabetes dataset: [Link](https://www.kaggle.com/datasets/akshaydattatraykhare/diabetes-dataset?resource=download&select=diabetes.csv)
-- Cancer dataset: [Link](https://www.kaggle.com/datasets/rohansahana/breast-cancer-dataset-for-beginners?select=train.csv)
-- Chinook database: [Link](https://database.guide/2-sample-databases-sqlite/)
+The application now supports persistent session management:
 
-## Key frameworks/libraries used in this chatbot:
-- Langchain: [introduction](https://python.langchain.com/docs/get_started/introduction)
-- Gradio: [Documentation](https://www.gradio.app/docs/interface)
-- OpenAI: [Developer quickstart](https://platform.openai.com/docs/quickstart?context=python)
-- SQLAlchemy [Documentation](https://www.sqlalchemy.org/)
+### Session Features
+
+- **Persistent Conversations**: All conversations are stored in PostgreSQL
+- **User Sessions**: Multiple sessions per user
+- **Analytics**: Track usage patterns and performance
+- **Automatic Cleanup**: Old sessions are automatically cleaned up
+- **State Persistence**: Agent state is maintained across requests
+
+### Session API Examples
+
+```python
+# Create a session
+session = requests.post("http://localhost:8000/sessions", json={
+    "user_id": "user123"
+}).json()
+
+# Ask questions with session
+for question in ["What is the weather?", "How do I reset my password?"]:
+    response = requests.post("http://localhost:8000/ask", json={
+        "question": question,
+        "session_id": session["session_id"]
+    })
+
+# Get conversation history
+history = requests.get(f"http://localhost:8000/sessions/{session['session_id']}/history").json()
+
+# Get analytics
+analytics = requests.get(f"http://localhost:8000/analytics/{session['session_id']}").json()
+```
+
+## File Upload
+
+The application supports uploading CSV and XLSX files:
+
+1. Use the upload button in the web interface
+2. Files are automatically processed and stored in the database
+3. The agent can then query both the uploaded data and existing documents
+
+## Logging and Monitoring
+
+The application uses LangSmith for comprehensive logging:
+
+- All LangGraph workflow steps are traced
+- Database queries and Qdrant searches are logged
+- Performance metrics and error tracking
+- Session analytics and usage patterns
+- Access logs at [LangSmith Dashboard](https://smith.langchain.com)
+
+## Development
+
+### Project Structure
+
+```
+├── docker-compose.yml          # Docker containers configuration
+├── init-scripts/               # Database initialization scripts
+│   └── 01-init-sessions.sql   # Session management schema
+├── src/
+│   ├── app.py                 # Gradio web interface
+│   ├── api.py                 # FastAPI endpoints
+│   └── utils/
+│       ├── load_config.py     # Configuration management
+│       ├── chatbot.py         # Chat interface logic
+│       ├── upload_file.py     # File processing
+│       ├── langgraph_agent.py # Main LangGraph agent
+│       ├── session_manager.py # Session management
+│       └── ui_settings.py     # UI configuration
+├── start_with_docker.py       # Docker startup script
+├── example_api_usage.py       # API usage examples
+└── test_langgraph_agent.py    # Test suite
+```
+
+### Adding New Features
+
+1. **New Data Sources**: Add new nodes to the LangGraph workflow
+2. **Custom Prompts**: Modify prompts in `langgraph_agent.py`
+3. **Additional Tools**: Extend the agent with new LangChain tools
+4. **Session Extensions**: Add new fields to session management
+
+## Troubleshooting
+
+### Common Issues
+
+1. **Docker Not Running**: Ensure Docker and Docker Compose are installed and running
+2. **Database Connection**: Check if PostgreSQL container is running and accessible
+3. **Qdrant Connection**: Verify Qdrant container is running on port 6333
+4. **OpenAI API**: Check API key and rate limits
+5. **LangSmith**: Optional but recommended for debugging
+
+### Debug Mode
+
+Enable debug logging by setting environment variables:
+
+```bash
+export LANGCHAIN_TRACING_V2=true
+export LANGCHAIN_PROJECT=qdrant-postgres-agent
+```
+
+### Container Logs
+
+```bash
+# Check PostgreSQL logs
+docker logs qdrant-postgres-agent-db
+
+# Check Qdrant logs
+docker logs qdrant-postgres-agent-vector
+
+# Check all container status
+docker-compose ps
+```
+
+## License
+
+This project is licensed under the MIT License - see the LICENSE file for details.

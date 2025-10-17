@@ -79,26 +79,21 @@ class ProcessFiles:
 
 class UploadFile:
     """
-    A class that acts as a controller to run various file processing pipelines
-    based on the chatbot's current functionality when handling uploaded files.
+    A class that processes uploaded files and stores them in the database for the LangGraph agent.
     """
     @staticmethod
-    def run_pipeline(files_dir: List, chatbot: List, chatbot_functionality: str):
+    def run_pipeline(files_dir: List, chatbot: List):
         """
-        Run the appropriate pipeline based on chatbot functionality.
+        Process uploaded files and store them in the database.
 
         Args:
             files_dir (List): List of paths to uploaded files.
             chatbot (List): The current state of the chatbot's dialogue.
-            chatbot_functionality (str): A string specifying the chatbot's current functionality.
 
         Returns:
-            Tuple: A tuple of an empty string and the updated chatbot list, or None if functionality not matched.
+            Tuple: A tuple of an empty string and the updated chatbot list.
         """
-        if chatbot_functionality == "Process files":
-            pipeline_instance = ProcessFiles(
-                files_dir=files_dir, chatbot=chatbot)
-            input_txt, chatbot = pipeline_instance.run()
-            return input_txt, chatbot
-        else:
-            pass # Other functionalities can be implemented here.
+        pipeline_instance = ProcessFiles(
+            files_dir=files_dir, chatbot=chatbot)
+        input_txt, chatbot = pipeline_instance.run()
+        return input_txt, chatbot
